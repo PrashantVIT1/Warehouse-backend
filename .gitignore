@@ -346,3 +346,5 @@ sketch
 .ionide
 
 # End of https://www.toptal.com/developers/gitignore/api/python,django,react,macos,visualstudiocode,git
+# Collected static files (generated at build/deploy time)
+staticfiles/

@@ -79,3 +79,22 @@ class HasRBACPermission(BasePermission):
             return False
 
         return user_has_rbac_permission(user, permission_name)
+
+
+class HasAdminRole(BasePermission):
+    """
+    Requires the authenticated user to have the Admin role assigned.
+
+    Used for administrative endpoints that are not covered by a named
+    RBAC permission (e.g. listing users).
+    """
+
+    message = "Admin role required."
+
+    def has_permission(self, request, view):
+        user = request.user
+
+        if not user or not user.is_authenticated:
+            return False
+
+        return user.rbac_roles.filter(role__name="Admin").exists()

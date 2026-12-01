@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from rbac.models import Role, UserRole
-from rbac.permissions import HasRBACPermission
+from rbac.permissions import HasAdminRole, HasRBACPermission
 from .models import UserSettings
 from .serializers import (
     CustomTokenObtainPairSerializer,
@@ -219,6 +219,28 @@ class AdminRemoveAccessView(APIView):
             {"detail": "User access removed successfully."},
             status=status.HTTP_200_OK,
         )
+
+class AdminUserListView(APIView):
+    permission_classes = [IsAuthenticated, HasAdminRole]
+
+    def get(self, request: Request) -> Response:
+        users = User.objects.prefetch_related("rbac_roles__role").order_by("id")
+
+        data = [
+            {
+                "id": user.id,
+                "email": user.email,
+                "roles": sorted(
+                    user_role.role.name
+                    for user_role in user.rbac_roles.all()
+                ),
+                "is_active": user.is_active,
+            }
+            for user in users
+        ]
+
+        return Response(data)
+
 
 class AdminAssignRoleView(APIView):
     permission_classes = [IsAuthenticated, HasRBACPermission]

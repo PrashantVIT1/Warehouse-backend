@@ -79,6 +79,9 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             "id": self.user.pk,
             "email": self.user.email,
             "preferences": preferences,
+            "roles": sorted(
+                self.user.rbac_roles.values_list("role__name", flat=True)
+            ),
         }
 
         return data
