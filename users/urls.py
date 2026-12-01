@@ -3,6 +3,8 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     AdminCreateUserView,
+    AdminResetPasswordView,
+    AdminRemoveAccessView,
     CustomTokenObtainPairView,
     DeleteAccountView,
     RegisterView,
@@ -23,5 +25,15 @@ urlpatterns = [
         "admin/create-user/",
         AdminCreateUserView.as_view(),
         name="admin_create_user",
+    ),
+    path(
+        "admin/reset-password/",
+        AdminResetPasswordView.as_view(),
+        name="admin_reset_password",
+    ),
+    path(
+        "admin/remove-access/",
+        AdminRemoveAccessView.as_view(),
+        name="admin_remove_access",
     ),
 ]

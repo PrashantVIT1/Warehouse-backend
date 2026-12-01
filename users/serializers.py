@@ -158,3 +158,26 @@ class AdminCreateUserSerializer(serializers.Serializer):
         )
 
         return user
+
+class AdminResetPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    new_password = serializers.CharField(write_only=True)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate_new_password(self, value):
+        validate_password(value)
+        return value
+
+class AdminRemoveAccessSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+class AdminRemoveAccessSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()

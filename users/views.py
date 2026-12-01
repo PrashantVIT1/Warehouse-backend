@@ -1,4 +1,6 @@
 from django.contrib.auth.models import User
+from django.db import transaction
+
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -6,15 +8,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+
 from rbac.permissions import HasRBACPermission
 from .models import UserSettings
 from .serializers import (
     CustomTokenObtainPairSerializer,
-    RegisterSerializer,
     UpdateEmailSerializer,
     UpdatePasswordSerializer,
     UserSettingsSerializer,
     AdminCreateUserSerializer,
+    AdminResetPasswordSerializer,
+    AdminRemoveAccessSerializer,
 )
 
 
@@ -121,4 +125,96 @@ class AdminCreateUserView(APIView):
                 },
             },
             status=status.HTTP_201_CREATED,
+        )
+class AdminResetPasswordView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "user_password_reset"
+
+    def post(self, request: Request) -> Response:
+        serializer = AdminResetPasswordSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = serializer.validated_data["email"]
+
+        try:
+            target_user = User.objects.get(email__iexact=email)
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "User not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        target_user.set_password(serializer.validated_data["new_password"])
+        target_user.save(update_fields=["password"])
+
+        return Response(
+            {"detail": "Password reset successfully."},
+            status=status.HTTP_200_OK,
+        )
+class AdminRemoveAccessView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "user_access_remove"
+
+    @transaction.atomic
+    def post(self, request: Request) -> Response:
+        serializer = AdminRemoveAccessSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = serializer.validated_data["email"]
+
+        try:
+            target_user = User.objects.select_for_update().get(
+                email__iexact=email
+            )
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "User not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Prevent an Admin from deactivating their own account.
+        if target_user.id == request.user.id:
+            return Response(
+                {"detail": "You cannot remove access to your own account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Prevent removal of the last active Admin account.
+        is_admin = target_user.rbac_roles.filter(role__name="Admin").exists()
+
+        if target_user.is_active and is_admin:
+            active_admin_count = User.objects.filter(
+                is_active=True,
+                rbac_roles__role__name="Admin",
+            ).distinct().count()
+
+            if active_admin_count <= 1:
+                return Response(
+                    {"detail": "Cannot remove access from the last active Admin."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # Idempotent: an already inactive user remains inactive.
+        if not target_user.is_active:
+            return Response(
+                {"detail": "User access is already removed."},
+                status=status.HTTP_200_OK,
+            )
+
+        target_user.is_active = False
+        target_user.save(update_fields=["is_active"])
+
+        return Response(
+            {"detail": "User access removed successfully."},
+            status=status.HTTP_200_OK,
         )
