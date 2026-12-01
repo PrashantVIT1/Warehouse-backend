@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-
+from rbac.models import Role, UserRole
 from rbac.permissions import HasRBACPermission
 from .models import UserSettings
 from .serializers import (
@@ -19,6 +19,7 @@ from .serializers import (
     AdminCreateUserSerializer,
     AdminResetPasswordSerializer,
     AdminRemoveAccessSerializer,
+    AdminAssignRoleSerializer,
 )
 
 
@@ -216,5 +217,67 @@ class AdminRemoveAccessView(APIView):
 
         return Response(
             {"detail": "User access removed successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+class AdminAssignRoleView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "user_role_assign"
+
+    @transaction.atomic
+    def post(self, request: Request) -> Response:
+        serializer = AdminAssignRoleSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = serializer.validated_data["email"]
+        role_name = serializer.validated_data["role"]
+
+        try:
+            target_user = User.objects.select_for_update().get(
+                email__iexact=email
+            )
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "User not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Prevent modifying the role of an Admin account.
+        if target_user.rbac_roles.filter(role__name="Admin").exists():
+            return Response(
+                {"detail": "Admin accounts cannot be reassigned through this endpoint."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            requested_role = Role.objects.get(name=role_name)
+        except Role.DoesNotExist:
+            return Response(
+                {"detail": "Role not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Remove the existing Auditor/Technician assignment.
+        target_user.rbac_roles.filter(
+            role__name__in=["Auditor", "Technician"]
+        ).delete()
+
+        # Assign the requested role.
+        UserRole.objects.create(
+            user=target_user,
+            role=requested_role,
+        )
+
+        return Response(
+            {
+                "detail": "User role assigned successfully.",
+                "email": target_user.email,
+                "role": role_name,
+            },
             status=status.HTTP_200_OK,
         )

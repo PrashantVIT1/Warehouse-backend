@@ -21,10 +21,18 @@ if ENVIRONMENT == "production" and not SECRET_KEY:
 
 DEBUG = ENVIRONMENT == "development"
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
-if ENVIRONMENT == "production":
-    if host := os.environ.get("ALLOWED_HOST"):
-        ALLOWED_HOSTS.append(host)
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        "DJANGO_ALLOWED_HOSTS",
+        "localhost,127.0.0.1",
+    ).split(",")
+    if host.strip()
+]
+
+if legacy_host := os.environ.get("ALLOWED_HOST"):
+    if legacy_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(legacy_host)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -76,19 +84,27 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "backend.wsgi.application"
 
-if ENVIRONMENT == "development":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
-else:
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.config(
+            default=DATABASE_URL,
             conn_max_age=600,
             conn_health_checks=True,
         )
+    }
+else:
+    SQLITE_PATH = os.environ.get(
+        "SQLITE_PATH",
+        str(BASE_DIR / "db.sqlite3"),
+    )
+
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": SQLITE_PATH,
+        }
     }
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -131,13 +147,19 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    origin.strip()
+    for origin in os.environ.get(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
 ]
 
 if ENVIRONMENT == "production":
     if frontend_url := os.environ.get("FRONTEND_URL"):
-        CORS_ALLOWED_ORIGINS.append(frontend_url)
+        if frontend_url not in CORS_ALLOWED_ORIGINS:
+            CORS_ALLOWED_ORIGINS.append(frontend_url)
+
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True

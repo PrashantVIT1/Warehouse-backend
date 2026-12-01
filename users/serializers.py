@@ -170,6 +170,17 @@ class AdminResetPasswordSerializer(serializers.Serializer):
         validate_password(value)
         return value
 
+
+class AdminAssignRoleSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    role = serializers.ChoiceField(
+        choices=["Auditor", "Technician"]
+    )
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+
 class AdminRemoveAccessSerializer(serializers.Serializer):
     email = serializers.EmailField()
 

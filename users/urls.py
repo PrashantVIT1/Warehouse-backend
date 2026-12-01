@@ -11,6 +11,7 @@ from .views import (
     UpdateEmailView,
     UpdatePasswordView,
     UserSettingsView,
+    AdminAssignRoleView,
 )
 
 urlpatterns = [
@@ -35,5 +36,10 @@ urlpatterns = [
         "admin/remove-access/",
         AdminRemoveAccessView.as_view(),
         name="admin_remove_access",
+    ),
+    path(
+        "admin/assign-role/",
+        AdminAssignRoleView.as_view(),
+        name="admin_assign_role",
     ),
 ]
