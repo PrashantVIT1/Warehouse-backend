@@ -3,8 +3,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
 from rbac.permissions import HasRBACPermission
-from warehouse.models import WarehouseLocation, Pallet
-
+from warehouse.models import WarehouseLocation, Pallet, Shuttle
+from django.shortcuts import get_object_or_404
 
 class WarehouseMapView(APIView):
     permission_classes = [IsAuthenticated, HasRBACPermission]
@@ -56,4 +56,53 @@ class WarehouseMapView(APIView):
                 "storage_locations": 24,
             },
             "locations": map_data,
+        })
+class PalletDetailsView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "pallet_details_view"
+
+    def get(self, request, pallet_id):
+        pallet = get_object_or_404(
+            Pallet.objects.select_related("location"),
+            id=pallet_id,
+        )
+
+        return Response({
+            "id": pallet.id,
+            "pallet_number": pallet.pallet_number,
+            "barcode": pallet.barcode,
+            "product_name": pallet.product_name,
+            "quantity": pallet.quantity,
+            "status": pallet.status,
+            "location": (
+                {
+                    "code": pallet.location.code,
+                    "row": pallet.location.row,
+                    "column": pallet.location.column,
+                    "is_transfer_point": pallet.location.is_transfer_point,
+                }
+                if pallet.location else None
+            ),
+            "created_at": pallet.created_at,
+            "loaded_at": pallet.loaded_at,
+            "unloaded_at": pallet.unloaded_at,
+        })
+class ShuttleStatusView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "shuttle_status_view"
+
+    def get(self, request):
+        shuttle = Shuttle.objects.first()
+
+        if shuttle is None:
+            return Response(
+                {"detail": "No shuttle found."},
+                status=404,
+            )
+
+        return Response({
+            "identifier": shuttle.identifier,
+            "status": shuttle.status,
+            "battery_percentage": shuttle.battery_percentage,
+            "updated_at": shuttle.updated_at,
         })
