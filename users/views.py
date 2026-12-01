@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from rbac.permissions import HasRBACPermission
 from .models import UserSettings
 from .serializers import (
     CustomTokenObtainPairSerializer,
@@ -13,18 +14,18 @@ from .serializers import (
     UpdateEmailSerializer,
     UpdatePasswordSerializer,
     UserSettingsSerializer,
+    AdminCreateUserSerializer,
 )
 
 
 class RegisterView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request: Request) -> Response:
-        serializer = RegisterSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save()
-        return Response({"detail": "Account created."}, status=status.HTTP_201_CREATED)
+        return Response(
+            {"detail": "Public registration is disabled. Contact an administrator."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -95,3 +96,29 @@ class DeleteAccountView(APIView):
         user: User = request.user  # type: ignore[assignment]
         user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+class AdminCreateUserView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "user_create"
+
+    def post(self, request: Request) -> Response:
+        serializer = AdminCreateUserSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = serializer.save()
+
+        return Response(
+            {
+                "detail": "User created successfully.",
+                "user": {
+                    "id": user.id,
+                    "email": user.email,
+                    "role": serializer.validated_data["role"],
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )

@@ -1,6 +1,10 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
 
+
+from rbac.models import Role, UserRole
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -106,3 +110,51 @@ class UpdateEmailSerializer(serializers.Serializer):
 class UpdatePasswordSerializer(serializers.Serializer):
     current_password = serializers.CharField(write_only=True)
     new_password = serializers.CharField(write_only=True, min_length=8)
+class AdminCreateUserSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True)
+    role = serializers.ChoiceField(
+        choices=["Auditor", "Technician"]
+    )
+
+    def validate_email(self, value):
+        email = value.strip().lower()
+
+        if User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError(
+                "A user with this email already exists."
+            )
+
+        if User.objects.filter(username__iexact=email).exists():
+            raise serializers.ValidationError(
+                "A user with this username already exists."
+            )
+
+        return email
+
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
+    @transaction.atomic
+    def create(self, validated_data):
+        email = validated_data["email"]
+        password = validated_data["password"]
+        role_name = validated_data["role"]
+
+        role = Role.objects.get(name=role_name)
+
+        user = User.objects.create_user(
+            username=email,
+            email=email,
+            password=password,
+        )
+
+        UserSettings.objects.get_or_create(user=user)
+
+        UserRole.objects.create(
+            user=user,
+            role=role,
+        )
+
+        return user

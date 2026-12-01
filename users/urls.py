@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
+    AdminCreateUserView,
     CustomTokenObtainPairView,
     DeleteAccountView,
     RegisterView,
@@ -18,4 +19,9 @@ urlpatterns = [
     path("user/update-email/", UpdateEmailView.as_view(), name="update_email"),
     path("user/update-password/", UpdatePasswordView.as_view(), name="update_password"),
     path("user/delete/", DeleteAccountView.as_view(), name="delete_account"),
+    path(
+        "admin/create-user/",
+        AdminCreateUserView.as_view(),
+        name="admin_create_user",
+    ),
 ]
