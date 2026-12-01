@@ -8,9 +8,17 @@ from warehouse.models import (
     Pallet,
     Shuttle,
     OccupancySnapshot,
+    WarehouseOperation,
+)
+
+from warehouse.serializers import (
+    PalletLoadSerializer,
+    PalletUnloadSerializer,
 )
 
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.db import transaction, IntegrityError
 
 class WarehouseMapView(APIView):
     permission_classes = [IsAuthenticated, HasRBACPermission]
@@ -181,3 +189,173 @@ class OccupancyHistoryView(APIView):
             "total_storage_locations": 24,
             "history": history,
         })
+class PalletLoadView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "pallet_load"
+
+    def post(self, request):
+        serializer = PalletLoadSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=400,
+            )
+
+        data = serializer.validated_data
+
+        try:
+            with transaction.atomic():
+                location = WarehouseLocation.objects.get(
+                    code=data["location_code"].upper()
+                )
+
+                if location.is_transfer_point:
+                    return Response(
+                        {"detail": "Cannot load a pallet into the transfer point."},
+                        status=400,
+                    )
+
+                if Pallet.objects.filter(location=location).exists():
+                    return Response(
+                        {"detail": "Location is already occupied."},
+                        status=400,
+                    )
+
+                pallet = Pallet.objects.create(
+                    pallet_number=data["pallet_number"],
+                    barcode=data["barcode"],
+                    product_name=data["product_name"],
+                    quantity=data["quantity"],
+                    location=location,
+                    status=Pallet.Status.IN_STOCK,
+                    loaded_at=timezone.now(),
+                )
+
+                WarehouseOperation.objects.create(
+                    operation_type=WarehouseOperation.OperationType.LOAD,
+                    pallet=pallet,
+                    location=location,
+                    performed_by=request.user,
+                )
+
+        except WarehouseLocation.DoesNotExist:
+            return Response(
+                {"detail": "Location not found."},
+                status=404,
+            )
+
+        except IntegrityError:
+            return Response(
+                {"detail": "Pallet number, barcode, or location already exists."},
+                status=400,
+            )
+
+        return Response(
+            {
+                "message": "Pallet loaded successfully.",
+                "pallet": {
+                    "id": pallet.id,
+                    "pallet_number": pallet.pallet_number,
+                    "barcode": pallet.barcode,
+                    "product_name": pallet.product_name,
+                    "quantity": pallet.quantity,
+                    "location": location.code,
+                    "status": pallet.status,
+                    "loaded_at": pallet.loaded_at,
+                },
+            },
+            status=201,
+        )
+
+class PalletUnloadView(APIView):
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    rbac_permission = "pallet_unload"
+
+    def post(self, request):
+        serializer = PalletUnloadSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=400,
+            )
+
+        location_code = serializer.validated_data[
+            "location_code"
+        ].strip().upper()
+
+        try:
+            with transaction.atomic():
+                location = (
+                    WarehouseLocation.objects
+                    .select_for_update()
+                    .get(code=location_code)
+                )
+
+                if location.is_transfer_point:
+                    return Response(
+                        {"detail": "Cannot unload from the transfer point."},
+                        status=400,
+                    )
+
+                pallet = (
+                    Pallet.objects
+                    .select_for_update()
+                    .filter(location=location)
+                    .first()
+                )
+
+                if pallet is None:
+                    return Response(
+                        {"detail": "No pallet found at this location."},
+                        status=400,
+                    )
+
+                if pallet.status != Pallet.Status.IN_STOCK:
+                    return Response(
+                        {"detail": "Pallet is not currently in stock."},
+                        status=400,
+                    )
+
+                WarehouseOperation.objects.create(
+                    operation_type=WarehouseOperation.OperationType.UNLOAD,
+                    pallet=pallet,
+                    location=location,
+                    performed_by=request.user,
+                )
+
+                pallet.location = None
+                pallet.status = Pallet.Status.UNLOADED
+                pallet.unloaded_at = timezone.now()
+
+                pallet.save(
+                    update_fields=[
+                        "location",
+                        "status",
+                        "unloaded_at",
+                    ]
+                )
+
+        except WarehouseLocation.DoesNotExist:
+            return Response(
+                {"detail": "Location not found."},
+                status=404,
+            )
+
+        return Response(
+            {
+                "message": "Pallet unloaded successfully.",
+                "pallet": {
+                    "id": pallet.id,
+                    "pallet_number": pallet.pallet_number,
+                    "barcode": pallet.barcode,
+                    "product_name": pallet.product_name,
+                    "quantity": pallet.quantity,
+                    "status": pallet.status,
+                    "previous_location": location.code,
+                    "unloaded_at": pallet.unloaded_at,
+                },
+            },
+            status=200,
+        )

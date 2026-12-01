@@ -6,6 +6,8 @@ from .views import (
     ShuttleStatusView,
     DashboardStatsView,
     OccupancyHistoryView,
+    PalletLoadView,
+    PalletUnloadView,
 )
 
 urlpatterns = [
@@ -29,5 +31,15 @@ urlpatterns = [
         "occupancy-history/",
         OccupancyHistoryView.as_view(),
         name="occupancy-history",
+    ),
+    path(
+        "pallets/load/",
+        PalletLoadView.as_view(),
+        name="pallet-load",
+    ),
+    path(
+        "pallets/unload/",
+        PalletUnloadView.as_view(),
+        name="pallet-unload",
     ),
 ]
